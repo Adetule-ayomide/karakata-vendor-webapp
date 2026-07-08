@@ -1,8 +1,28 @@
+import { useEffect, useState } from "react";
 import { UploadBox } from "./UploadBox";
 import { ArrowLeftIcon, ArrowRightIcon } from "@phosphor-icons/react/dist/ssr";
 import { CustomSelect } from "../CustomSelect";
 import { Button } from "../Button";
 import { useSetupStore } from "@/store/useSetupStore";
+import {
+  connectPayoutAction,
+  getVerificationDocumentTypesAction,
+} from "@/lib/actions/vendor";
+
+// Fallback used if the live /verification-document-types lookup is
+// unavailable. Values here won't match a real document type id, so
+// submission built from these will be rejected by the backend — same
+// tradeoff as the onboarding form's category/country/city fallbacks.
+const FALLBACK_ID_TYPES = [
+  { value: "provincial_photo_id", label: "Provincial photo ID" },
+  { value: "drivers_license", label: "Driver's License" },
+  { value: "permanent_resident_card", label: "Permanent Resident Card" },
+  { value: "canadian_passport", label: "Canadian Passport" },
+  { value: "us_passport", label: "US Passport" },
+  { value: "state_id", label: "State ID" },
+  { value: "us_green_card", label: "US Green Card" },
+  { value: "military_id", label: "Military ID" },
+];
 
 export default function Verification() {
   const {
@@ -13,21 +33,44 @@ export default function Verification() {
   } = useSetupStore();
   const metrics = getCompletionMetrics();
 
+  const [idTypeOptions, setIdTypeOptions] = useState(FALLBACK_ID_TYPES);
+  const [idTypesUnavailable, setIdTypesUnavailable] = useState(false);
+  const [isConnectingPayout, setIsConnectingPayout] = useState(false);
+  const [payoutError, setPayoutError] = useState<string | null>(null);
+
+  useEffect(() => {
+    getVerificationDocumentTypesAction().then((list) => {
+      if (list.length === 0) {
+        setIdTypesUnavailable(true);
+        return;
+      }
+      setIdTypeOptions(
+        list.map((type) => ({ label: type.name, value: String(type.id) })),
+      );
+    });
+  }, []);
+
+  const handleConnectPayout = async () => {
+    setPayoutError(null);
+    setIsConnectingPayout(true);
+    const result = await connectPayoutAction();
+    setIsConnectingPayout(false);
+
+    if (!result.ok) {
+      setPayoutError(result.message);
+      return;
+    }
+    if (result.data.url) {
+      window.location.href = result.data.url;
+      return;
+    }
+    updateVerification({ isPayoutConnected: true });
+  };
+
   const radius = 40;
   const circumference = 2 * Math.PI * radius;
   const strokeDashoffset =
     circumference - (metrics.verification / 100) * circumference;
-
-  const idTypeOptions = [
-    { value: "provincial_photo_id", label: "Provincial photo ID" },
-    { value: "drivers_license", label: "Driver's License" },
-    { value: "permanent_resident_card", label: "Permanent Resident Card" },
-    { value: "canadian_passport", label: "Canadian Passport" },
-    { value: "us_passport", label: "US Passport" },
-    { value: "state_id", label: "State ID" },
-    { value: "us_green_card", label: "US Green Card" },
-    { value: "military_id", label: "Military ID" },
-  ];
 
   const countryTaxClassifications = [
     { value: "canadian", label: "Canadian" },
@@ -93,11 +136,21 @@ export default function Verification() {
               <CustomSelect
                 label="Select ID Type"
                 subLabel="Pick the identification document you want to submit for verification."
-                placeholder="Select ID"
+                placeholder={
+                  idTypesUnavailable
+                    ? "ID types unavailable — try again later"
+                    : "Select ID"
+                }
                 options={idTypeOptions}
                 value={verification.idType}
                 onChange={(value) => updateVerification({ idType: value })}
               />
+              {idTypesUnavailable && (
+                <p className="text-xs text-amber-600">
+                  We couldn&apos;t load document types. Please check back
+                  shortly.
+                </p>
+              )}
             </div>
             <div className="bg-white grid grid-cols-1 gap-10 rounded-3xl border border-gray-100 p-6">
               <UploadBox
@@ -171,10 +224,10 @@ export default function Verification() {
               </p>
               <div className="w-full">
                 <Button
-                  onClick={() =>
-                    updateVerification({
-                      isPayoutConnected: !verification.isPayoutConnected,
-                    })
+                  onClick={handleConnectPayout}
+                  isLoading={isConnectingPayout}
+                  disabled={
+                    verification.isPayoutConnected || isConnectingPayout
                   }
                   variant={
                     verification.isPayoutConnected ? "outline" : "primary"
@@ -185,6 +238,9 @@ export default function Verification() {
                     : "Connect payout account"}
                 </Button>
               </div>
+              {payoutError && (
+                <p className="text-xs text-red-500">{payoutError}</p>
+              )}
               <p className="text-xs text-[#A1A1A1]">
                 Powered by Stripe • Secure Platform Setup
               </p>

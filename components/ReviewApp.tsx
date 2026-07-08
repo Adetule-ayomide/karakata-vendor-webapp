@@ -12,14 +12,24 @@ interface ReviewAppProps {
   onEdit: (step: number) => void;
   categories: Option[];
   countries: Option[];
+  cities: Option[];
 }
 
-export function ReviewApp({ data, onEdit, categories, countries }: ReviewAppProps) {
+export function ReviewApp({
+  data,
+  onEdit,
+  categories,
+  countries,
+  cities,
+}: ReviewAppProps) {
   const getCategoryLabel = (value: string) =>
     categories.find((c) => c.value === value)?.label || value;
 
   const getCountryLabel = (value: string) =>
     countries.find((c) => c.value === value)?.label || value;
+
+  const getCityLabel = (value: string) =>
+    cities.find((c) => c.value === value)?.label || value;
 
   return (
     <div className="space-y-8">
@@ -89,7 +99,7 @@ export function ReviewApp({ data, onEdit, categories, countries }: ReviewAppProp
                     key={index}
                     className="inline-flex items-center px-1 py-1 text-kk-text text-sm font-medium"
                   >
-                    {city}
+                    {getCityLabel(city)}
                   </span>
                 ))
               ) : (
@@ -163,7 +173,7 @@ export function ReviewApp({ data, onEdit, categories, countries }: ReviewAppProp
               data.locations[0].address ? (
                 data.locations.map((location, index) => (
                   <p key={index} className="text-[15px] text-kk-text">
-                    {location.city ? `${location.city} — ` : ""}
+                    {location.city ? `${getCityLabel(location.city)} — ` : ""}
                     {location.address}
                   </p>
                 ))
@@ -249,7 +259,7 @@ export function ReviewApp({ data, onEdit, categories, countries }: ReviewAppProp
 
           <div>
             <label className="text-[15px] font-medium text-black capitalize">
-              Website/Social Links
+              Website
             </label>
             <p className="text-[15px] text-kk-text mt-0.5">
               {data.website || "—"}

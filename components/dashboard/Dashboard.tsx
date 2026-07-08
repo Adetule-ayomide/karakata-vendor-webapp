@@ -1,5 +1,5 @@
 "use client";
-import { useVendorStore } from "@/store/useVendorStore";
+import { useEffect, useState } from "react";
 import { StatCard } from "@/components/dashboard/StatCard";
 import {
   ShoppingCartIcon,
@@ -11,19 +11,11 @@ import {
 } from "@phosphor-icons/react/dist/ssr";
 import DashboardHeader from "./Header";
 import { Button } from "../Button";
-import { StatusPill } from "./StatusPill";
-import { useState } from "react";
 import { AddProductModal } from "./AddProductModal";
-import { ComponentType } from "react";
-import { IconProps } from "@phosphor-icons/react";
+import { getVendorDashboardAction } from "@/lib/actions/vendor";
+import type { VendorDashboardMetrics } from "@/types/api";
 
-// Map key tags cleanly to avoid passing functions cross-boundary
-const iconMap: Record<string, ComponentType<IconProps>> = {
-  shoppingCart: ShoppingCartIcon,
-  trendUp: TrendUpIcon,
-  currency: CurrencyCircleDollarIcon,
-  package: PackageIcon,
-};
+const formatCurrency = (n: number) => `$${n.toLocaleString("en-US")}`;
 
 export function VendorDashboard({
   onNavigate,
@@ -31,8 +23,60 @@ export function VendorDashboard({
   onNavigate: (id: string) => void;
 }) {
   const [isProductModalOpen, setIsProductModalOpen] = useState(false);
-  const { orders, getDashboardMetrics } = useVendorStore();
-  const metrics = getDashboardMetrics();
+  const [metrics, setMetrics] = useState<VendorDashboardMetrics | null>(null);
+  // Both come back empty in the only response seen so far, so their
+  // per-item shape is unconfirmed — kept generic until a populated example
+  // is available to wire up real rows (see the note near their rendering).
+  const [recentOrders, setRecentOrders] = useState<unknown[]>([]);
+  const [lowInventoryProducts, setLowInventoryProducts] = useState<unknown[]>(
+    [],
+  );
+  const [loadError, setLoadError] = useState<string | null>(null);
+
+  useEffect(() => {
+    getVendorDashboardAction().then((result) => {
+      if (!result.ok) {
+        setLoadError(result.message);
+        return;
+      }
+      setMetrics(result.data.metrics);
+      setRecentOrders(result.data.recent_orders);
+      setLowInventoryProducts(result.data.low_inventory_products);
+    });
+  }, []);
+
+  // Cards always render, even before the fetch resolves or if it fails —
+  // just fall back to 0 rather than disappearing entirely.
+  const m: VendorDashboardMetrics = metrics ?? {
+    active_orders: 0,
+    total_sales: 0,
+    total_revenue_payout: 0,
+    total_inventory: 0,
+  };
+  const stats = [
+    {
+      title: "Active Orders",
+      value: String(m.active_orders),
+      icon: ShoppingCartIcon,
+    },
+    {
+      title: "Total Sales",
+      value: formatCurrency(m.total_sales),
+      icon: TrendUpIcon,
+    },
+    {
+      title: "Revenue Payout",
+      value: formatCurrency(m.total_revenue_payout),
+      icon: CurrencyCircleDollarIcon,
+      color: "text-kk-green",
+    },
+    {
+      title: "Product Inventory",
+      value: String(m.total_inventory),
+      icon: PackageIcon,
+      color: "text-kk-green",
+    },
+  ];
 
   return (
     <div className="bg-[#F9FAFB] space-y-8 animate-in fade-in duration-700">
@@ -42,15 +86,20 @@ export function VendorDashboard({
       />
 
       <div className="pt-2 pb-12 px-8 space-y-8">
+        {loadError && (
+          <p className="text-xs text-amber-600">
+            Couldn&apos;t load dashboard data: {loadError}
+          </p>
+        )}
+
         {/* Dynamic Stats Grid */}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-6">
-          {metrics.stats.map((stat, index) => (
+          {stats.map((stat, index) => (
             <StatCard
               key={index}
               title={stat.title}
               value={stat.value}
-              change={stat.change}
-              icon={iconMap[stat.iconType]}
+              icon={stat.icon}
               color={stat.color}
             />
           ))}
@@ -97,25 +146,20 @@ export function VendorDashboard({
               </Button>
             </div>
             <div>
-              {orders.slice(0, 4).map((order, i) => (
-                <div
-                  key={order.id}
-                  className={`px-8 py-5 flex items-center justify-between ${i % 2 === 0 ? "bg-[#F9FAFB]" : "bg-white"}`}
-                >
-                  <div>
-                    <p className="text-sm font-medium text-[#1B2128]">
-                      {order.id}
-                    </p>
-                    <p className="text-xs text-[#1B2128]">{order.customer}</p>
-                  </div>
-                  <div className="text-right flex flex-col items-end gap-1.5">
-                    <p className="text-sm font-medium text-[#1B2128]">
-                      {order.total}
-                    </p>
-                    <StatusPill status={order.status} />
-                  </div>
-                </div>
-              ))}
+              {/* recent_orders' per-item shape hasn't been confirmed yet
+                  (only ever seen empty) — showing a plain empty state for
+                  now rather than guessing field names. */}
+              {recentOrders.length === 0 ? (
+                <p className="px-8 py-10 text-sm text-gray-400 text-center">
+                  No recent orders yet.
+                </p>
+              ) : (
+                <p className="px-8 py-10 text-sm text-gray-400 text-center">
+                  {recentOrders.length} recent order
+                  {recentOrders.length === 1 ? "" : "s"} — row display pending
+                  a confirmed field shape from the backend.
+                </p>
+              )}
             </div>
           </div>
 
@@ -125,24 +169,18 @@ export function VendorDashboard({
               Low Inventory Alerts
             </h3>
             <div className="space-y-4 flex-1">
-              {metrics.lowInventoryItems.map((item, i) => (
-                <div
-                  key={i}
-                  className="p-4 bg-[#FF383C0D] rounded-sm flex justify-between items-center"
-                >
-                  <div>
-                    <p className="text-[15px] font-medium text-black">
-                      {item.name}
-                    </p>
-                    <p className="text-[12px] text-[#1B2128] uppercase">
-                      {item.sku}
-                    </p>
-                  </div>
-                  <span className="text-xs font-bold text-[#FF383C]">
-                    {item.count}
-                  </span>
-                </div>
-              ))}
+              {/* Same as recent_orders: shape unconfirmed, only seen empty. */}
+              {lowInventoryProducts.length === 0 ? (
+                <p className="text-sm text-gray-400">
+                  No low inventory alerts.
+                </p>
+              ) : (
+                <p className="text-sm text-gray-400">
+                  {lowInventoryProducts.length} item
+                  {lowInventoryProducts.length === 1 ? "" : "s"} low on stock —
+                  row display pending a confirmed field shape.
+                </p>
+              )}
             </div>
             <button
               onClick={() => onNavigate("products")}

@@ -8,6 +8,12 @@ export interface OperatingHourProps {
   start: string;
   end: string;
 }
+export interface AdditionalLocation {
+  cityId: string;
+  address: string;
+  postalCode: string;
+}
+
 export interface BusinessProfileData {
   logoUrl: string | string[] | null;
   bannerUrl: string | string[] | null;
@@ -15,7 +21,11 @@ export interface BusinessProfileData {
   policies: string;
   // Can be extended to connect directly into your custom <OperatingHour /> inside
   operatingHours: OperatingHourProps[];
-  additionalLocations: string[];
+  additionalLocations: AdditionalLocation[];
+  // The vendor's country was already chosen during onboarding (see
+  // app/onboarding/page.tsx) — additional locations here reuse it rather
+  // than asking again, so this is just cached from GET /vendors/me.
+  vendorCountryId: string;
 }
 
 export interface VerificationData {

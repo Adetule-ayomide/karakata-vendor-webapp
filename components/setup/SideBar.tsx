@@ -1,18 +1,27 @@
 "use client";
 
 import Image from "next/image";
+import { useRouter } from "next/navigation";
 import { NavItem } from "../SidebarNav";
 import {
   ClockIcon,
   ShieldCheckIcon,
   ShoppingBagIcon,
+  SignOutIcon,
   SquaresFourIcon,
   StorefrontIcon,
 } from "@phosphor-icons/react/dist/ssr";
 import { useSetupStore } from "@/store/useSetupStore";
+import { logoutAction } from "@/lib/actions/auth";
 
 function SideBar() {
   const { activeTab, setActiveTab } = useSetupStore();
+  const router = useRouter();
+
+  const handleLogout = async () => {
+    await logoutAction();
+    router.push("/sign-in");
+  };
 
   const menuItems = [
     { id: "home", label: "Setup home", icon: SquaresFourIcon },
@@ -61,6 +70,16 @@ function SideBar() {
             contact support
           </a>
         </p>
+      </div>
+
+      <div className="px-4 pb-4">
+        <button
+          onClick={handleLogout}
+          className="w-full flex items-center gap-3 px-6 py-4 text-[#B3261E] font-bold hover:bg-red-50 rounded-xl transition-all"
+        >
+          <SignOutIcon size={24} weight="bold" className="rotate-180" />
+          Log Out
+        </button>
       </div>
     </>
   );

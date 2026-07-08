@@ -2,7 +2,11 @@
 
 import { apiFetch } from "@/lib/api";
 import { type ActionResult, toErrorResult } from "@/lib/actions/result";
-import { clearSessionToken, getSessionToken, setSessionToken } from "@/lib/session";
+import {
+  clearSessionToken,
+  getSessionToken,
+  setSessionToken,
+} from "@/lib/session";
 import { resolveVendorStage } from "@/lib/vendor-stage";
 import type {
   AuthResult,

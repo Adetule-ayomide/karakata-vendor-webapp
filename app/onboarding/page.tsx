@@ -38,7 +38,7 @@ const vendorSchema = z.object({
   businessNumber: z
     .string()
     .min(9, "Invalid business number")
-    .regex(/^\d{9}$/, "Invalid business number"),
+    .regex(/^[A-Za-z]{0,2}\d{9}$/, "Invalid business number"),
   gstHstRegistrationStatus: z.string().min(1, "Select registration status"),
   incorporationNumber: z.string().min(1, "Incorporation number is required"),
 
@@ -58,12 +58,22 @@ const vendorSchema = z.object({
 
   // Step 4
   reason: z.string().min(20, "Please provide a bit more detail"),
-  website: z.string().optional(),
+  // Sent to the backend's `website_url`, which is validated as a real URL —
+  // catch a bad value here instead of a submit-time 422.
+  website: z
+    .string()
+    .optional()
+    .refine((val) => !val || z.url().safeParse(val).success, {
+      message: "Enter a full URL, e.g. https://example.com",
+    }),
 });
 
 // Fallback option lists used when the live lookups (still being built out on
 // the backend as of 2026-06-25) are unavailable. No safe fallback exists for
-// categories — there's no way to guess a valid vendor_category_id.
+// categories, countries, or cities — the API keys all three by numeric id
+// (vendor_category_id / country_id / city_id), and there's no way to guess a
+// valid id. These placeholder `value`s keep the selects usable, but
+// submission will be rejected by the backend if the live lookups never load.
 const FALLBACK_COUNTRIES = [
   { label: "United States", value: "United States" },
   { label: "Canada", value: "Canada" },
@@ -88,7 +98,7 @@ const FIELD_MAP: Partial<Record<string, keyof VendorFormData>> = {
   legal_business_name: "legalBusinessName",
   operating_name: "operatingName",
   vendor_category_id: "businessCategory",
-  country: "country",
+  country_id: "country",
   business_number: "businessNumber",
   gst_hst_registration_status: "gstHstRegistrationStatus",
   gst_hst_registration_number: "incorporationNumber",
@@ -149,7 +159,7 @@ export default function VendorOnboarding() {
 
     getCountriesAction().then((list) => {
       if (list.length > 0) {
-        setCountries(list.map((c) => ({ label: c, value: c })));
+        setCountries(list.map((c) => ({ label: c.name, value: String(c.id) })));
       }
     });
   }, []);
@@ -216,9 +226,9 @@ export default function VendorOnboarding() {
 
   useEffect(() => {
     if (!selectedCountry) return;
-    getCitiesAction(selectedCountry).then((list) => {
+    getCitiesAction(Number(selectedCountry)).then((list) => {
       if (list.length > 0) {
-        setCities(list.map((c) => ({ label: c, value: c })));
+        setCities(list.map((c) => ({ label: c.name, value: String(c.id) })));
       }
     });
   }, [selectedCountry]);
@@ -265,25 +275,23 @@ export default function VendorOnboarding() {
       legal_business_name: data.legalBusinessName,
       operating_name: data.operatingName || undefined,
       vendor_category_id: Number(data.businessCategory),
-      country: data.country,
+      country_id: data.country,
       physical_store_range: data.physicalStores as "1" | "2-5" | "5+",
       contact_full_name: data.fullName,
       contact_email: data.email,
       contact_phone: data.phone,
       reason_for_joining: data.reason,
       locations: data.locations.map((loc, index) => ({
-        country: data.country,
-        city: loc.city,
+        country_id: data.country,
+        city_id: loc.city,
         address: loc.address,
         is_primary: index === 0,
       })),
       operating_cities: data.cities.map((city) => ({
-        country: data.country,
-        city,
+        country_id: data.country,
+        city_id: city,
       })),
-      social_links: data.website
-        ? [{ platform: "website", url: data.website }]
-        : undefined,
+      website_url: data.website || undefined,
       business_number: data.businessNumber || undefined,
       gst_hst_registration_status: data.gstHstRegistrationStatus || undefined,
       gst_hst_registration_number: data.incorporationNumber || undefined,
@@ -380,6 +388,7 @@ export default function VendorOnboarding() {
               watch={watch}
               errors={errors}
               control={control}
+              cities={cities}
             />
           )}
           {step === 3 && <StepThree register={register} errors={errors} />}
@@ -391,6 +400,7 @@ export default function VendorOnboarding() {
               onEdit={handleEdit}
               categories={categories}
               countries={countries}
+              cities={cities}
             />
           )}
 

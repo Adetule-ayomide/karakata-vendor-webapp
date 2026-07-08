@@ -9,14 +9,23 @@ import type {
 import type { VendorFormData } from "@/types/vendor-onboarding";
 import { CustomSelect } from "../CustomSelect";
 
+type Option = { label: string; value: string };
+
 type StepTwoProps = {
   register: UseFormRegister<VendorFormData>;
   control: Control<VendorFormData>;
   watch: UseFormWatch<VendorFormData>;
   errors: FieldErrors<VendorFormData>;
+  cities: Option[];
 };
 
-export function StepTwo({ register, control, watch, errors }: StepTwoProps) {
+export function StepTwo({
+  register,
+  control,
+  watch,
+  errors,
+  cities,
+}: StepTwoProps) {
   const { fields, append, remove } = useFieldArray<VendorFormData, "locations">(
     {
       control,
@@ -68,16 +77,19 @@ export function StepTwo({ register, control, watch, errors }: StepTwoProps) {
           return (
             <div key={field.id} className="flex flex-col space-y-1">
               <div className="flex gap-2 items-center">
-                <input
-                  {...register(`locations.${index}.city`)}
-                  className={`w-[35%] p-2.5 bg-gray-50 rounded-lg outline-none border placeholder:text-sm transition-all focus:ring-2 focus:ring-kk-green/20 ${
-                    errors.locations?.[index]?.city
-                      ? "border-red-500"
-                      : "border-transparent"
-                  }`}
-                  placeholder="City"
-                  autoCorrect="off"
-                />
+                <div className="w-[35%]">
+                  <Controller
+                    name={`locations.${index}.city`}
+                    control={control}
+                    render={({ field }) => (
+                      <CustomSelect
+                        options={cities}
+                        {...field}
+                        placeholder="City"
+                      />
+                    )}
+                  />
+                </div>
                 <input
                   {...register(`locations.${index}.address`)}
                   className={`${fields.length > 1 ? "flex-1" : "flex-1"} p-2.5 bg-gray-50 rounded-lg outline-none border placeholder:text-sm transition-all focus:ring-2 focus:ring-kk-green/20 ${

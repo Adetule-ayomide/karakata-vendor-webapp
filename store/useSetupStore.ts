@@ -11,6 +11,7 @@ const initialDefaultState = {
     policies: "",
     operatingHours: [],
     additionalLocations: [],
+    vendorCountryId: "",
   },
   verification: {
     idType: "",
@@ -76,14 +77,16 @@ export const useSetupStore = create<SetupState>()(
           (profileDone / profileRequired.length) * 100,
         );
 
-        // 2. Verification Metrics Validation (Note: businessDocUrl is optional)
+        // 2. Verification Metrics Validation
+        // Note: businessDocUrl is optional. Payout connection is temporarily
+        // excluded from completion since the backend integration is broken —
+        // remove this exclusion once payout setup is fixed.
         const verificationRequired = [
           verification.idType,
           verification.idFileUrl,
           verification.businessDocUrl,
           verification.taxClassification,
           verification.provincialTaxRegNumber.trim(),
-          verification.isPayoutConnected ? "true" : "",
         ];
         const verificationDone = verificationRequired.filter(Boolean).length;
         const verificationPct = Math.round(

@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useSetupStore } from "@/store/useSetupStore";
 import { ArrowLeftIcon } from "@phosphor-icons/react/dist/ssr";
 import { CustomSelect } from "../CustomSelect";
@@ -9,6 +9,191 @@ import { PreviewProductModal } from "./PreviewProductModal";
 import VariantOptions from "./VariantOptions";
 import VariantOverview from "./VariantOverview";
 import { useRouter } from "next/navigation";
+import {
+  getVendorCategoriesAction,
+  submitPickupAvailabilityAction,
+  submitProductAction,
+  submitStoreProfileAction,
+  submitVendorVerificationAction,
+} from "@/lib/actions/vendor";
+import type { SetupState } from "@/types/setup";
+import { dataUrlToFile } from "@/lib/dataUrl";
+import { buildProductFormData, flattenVariantGroups } from "@/lib/productFormData";
+
+type SectionKey = "profile" | "verification" | "pickup" | "products";
+
+const SECTION_LABELS: Record<SectionKey, string> = {
+  profile: "Business Profile",
+  verification: "Verification",
+  pickup: "Pickup",
+  products: "Products",
+};
+
+// UploadBox stores uploads as base64 data URLs, but the backend validates
+// these fields as real uploaded files (image/mime/size rules) — confirmed
+// for verification's government_id_document and products' images via 422s.
+// Skips silently if the value isn't a data URL (e.g. still empty).
+function appendFileIfPresent(
+  formData: FormData,
+  field: string,
+  value: string | string[] | null,
+  filename: string,
+) {
+  if (typeof value !== "string" || !value.startsWith("data:")) return;
+  formData.append(field, dataUrlToFile(value, filename));
+}
+
+// Laravel parses arrays-of-objects from multipart bodies via bracket
+// notation (field[0][key]=value), not a JSON-stringified blob — confirmed
+// by the images.0/images.1 indexing Laravel used in its own 422s. `null`
+// entries are omitted entirely (multipart has no literal null).
+function appendIndexedObjects(
+  formData: FormData,
+  field: string,
+  items: Record<string, string | number | boolean | null>[],
+) {
+  items.forEach((item, i) => {
+    Object.entries(item).forEach(([key, value]) => {
+      if (value === null || value === undefined) return;
+      formData.append(`${field}[${i}][${key}]`, String(value));
+    });
+  });
+}
+
+// Pickup.tsx's notice-time <CustomSelect> stores raw minutes ("30"/"60"/
+// "120"), but the backend wants the human label ("30 minutes"/"1 hour"/
+// "2 hours") — this reproduces those exact labels from the minute count.
+function formatNoticeHours(minutes: string): string {
+  const n = Number(minutes);
+  if (!n) return "";
+  if (n % 60 === 0) {
+    const hours = n / 60;
+    return `${hours} hour${hours === 1 ? "" : "s"}`;
+  }
+  return `${n} minutes`;
+}
+
+// Pickup.tsx's day toggles use short codes; the backend wants full,
+// lowercase names (confirmed 2026-07-03: "Monday" 422'd as invalid, but
+// business-profile's operating_hours.day already uses lowercase — same
+// convention here).
+const DAY_NAMES: Record<string, string> = {
+  Mon: "monday",
+  Tue: "tuesday",
+  Wed: "wednesday",
+  Thur: "thursday",
+  Fri: "friday",
+  Sat: "saturday",
+  Sun: "sunday",
+};
+
+// One submit call per section, since the backend doesn't offer a single
+// combined "submit setup" endpoint.
+function submitSection(key: SectionKey, snapshot: SetupState) {
+  switch (key) {
+    case "profile": {
+      const fd = new FormData();
+      // logo/banner field names are still an unconfirmed guess.
+      appendFileIfPresent(fd, "logo", snapshot.profile.logoUrl, "logo");
+      appendFileIfPresent(fd, "banner", snapshot.profile.bannerUrl, "banner");
+      // Sending both: the validator wants "description" (confirmed), but a
+      // "Undefined array key store_description" crash afterward shows the
+      // controller's DB-row-building code still reads the old key name —
+      // a backend bug (incomplete rename), not something we can fix here.
+      fd.append("description", snapshot.profile.description);
+      fd.append("store_description", snapshot.profile.description);
+      appendIndexedObjects(
+        fd,
+        "store_policies",
+        snapshot.profile.policies.trim()
+          ? [{ content: snapshot.profile.policies }]
+          : [],
+      );
+      appendIndexedObjects(
+        fd,
+        "operating_hours",
+        snapshot.profile.operatingHours.map((h) => ({
+          day: h.day.toLowerCase(),
+          is_open: h.isOpen ? "1" : "0",
+          opening_time: h.isOpen ? h.start : null,
+          closing_time: h.isOpen ? h.end : null,
+        })),
+      );
+      appendIndexedObjects(
+        fd,
+        "locations",
+        snapshot.profile.additionalLocations
+          .filter((loc) => loc.cityId)
+          .map((loc) => ({
+            country_id: Number(snapshot.profile.vendorCountryId),
+            city_id: Number(loc.cityId),
+            address: loc.address,
+            postal_code: loc.postalCode,
+            is_primary: "0",
+          })),
+      );
+      return submitStoreProfileAction(fd);
+    }
+    case "verification": {
+      const fd = new FormData();
+      fd.append(
+        "verification_document_type_id",
+        snapshot.verification.idType,
+      );
+      appendFileIfPresent(
+        fd,
+        "government_id_document",
+        snapshot.verification.idFileUrl,
+        "government-id",
+      );
+      appendFileIfPresent(
+        fd,
+        "business_document",
+        snapshot.verification.businessDocUrl,
+        "business-registration",
+      );
+      fd.append(
+        "country_tax_classification",
+        snapshot.verification.taxClassification,
+      );
+      fd.append(
+        "provincial_tax_registration_number",
+        snapshot.verification.provincialTaxRegNumber,
+      );
+      return submitVendorVerificationAction(fd);
+    }
+    case "pickup":
+      return submitPickupAvailabilityAction({
+        minimum_notice_hours: formatNoticeHours(snapshot.pickup.noticeTime),
+        same_day_pickup: snapshot.pickup.isSameDay,
+        earliest_pickup_time: snapshot.pickup.earliestTime,
+        latest_pickup_time: snapshot.pickup.latestTime,
+        pickup_days: snapshot.pickup.selectedDays.map(
+          (day) => DAY_NAMES[day] ?? day,
+        ),
+        notes: snapshot.pickup.specialInstructions,
+      });
+    case "products": {
+      const fd = buildProductFormData({
+        name: snapshot.products.name,
+        description: snapshot.products.description,
+        categoryId: snapshot.products.category,
+        inventory: snapshot.products.inventory,
+        price: snapshot.products.price,
+        taxable: snapshot.products.taxability === "taxable",
+        commissionType: snapshot.products.commissionType,
+        commissionValue: snapshot.products.commissionValue,
+        images: snapshot.products.images,
+        variants: flattenVariantGroups(
+          snapshot.products.selectedVariants,
+          snapshot.products.variantValues,
+          snapshot.products.variantDetails,
+        ),
+      });
+      return submitProductAction(fd);
+    }
+  }
+}
 
 export default function ProductUpload() {
   const router = useRouter();
@@ -16,20 +201,40 @@ export default function ProductUpload() {
     useSetupStore();
   const metrics = getCompletionMetrics();
   const [previewOpen, setPreviewOpen] = useState(false);
+  const [variantInputByVariant, setVariantInputByVariant] = useState<
+    Record<string, string>
+  >({});
+  const [productCategory, setProductCategory] = useState<
+    { label: string; value: string }[]
+  >([]);
+  const [categoriesUnavailable, setCategoriesUnavailable] = useState(false);
+  const [submitBlockedMessage, setSubmitBlockedMessage] = useState<
+    string | null
+  >(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [sectionErrors, setSectionErrors] = useState<
+    Partial<Record<SectionKey, string>>
+  >({});
+  const [submittedSections, setSubmittedSections] = useState<
+    Partial<Record<SectionKey, true>>
+  >({});
+
+  useEffect(() => {
+    getVendorCategoriesAction().then((list) => {
+      if (list.length === 0) {
+        setCategoriesUnavailable(true);
+        return;
+      }
+      setProductCategory(
+        list.map((c) => ({ label: c.name, value: String(c.id) })),
+      );
+    });
+  }, []);
 
   const radius = 40;
   const circumference = 2 * Math.PI * radius;
   const strokeDashoffset =
     circumference - (metrics.products / 100) * circumference;
-
-  const productCategory = [
-    { label: "Grocery", value: "grocery" },
-    { label: "Fashion & Apparel", value: "fashion" },
-    { label: "Home and Lifestyle", value: "home-lifestyle" },
-    { label: "Beauty and Wellness", value: "beauty" },
-    { label: "Culture", value: "culture" },
-    { label: "Deals and Gifts", value: "deals" },
-  ];
 
   const updateVariantType = (index: number, newVariant: string) => {
     const updated = [...products.selectedVariants];
@@ -51,32 +256,64 @@ export default function ProductUpload() {
     });
   };
 
-  // Submission handler to package the multi-screen payload for review
-  const handleSubmitForAdminReview = () => {
-    const completeSnapshot = useSetupStore.getState();
+  // Submits each setup section to its own backend endpoint in parallel.
+  // Sections that already succeeded on a prior attempt are skipped on
+  // retry, since re-POSTing them risks creating duplicate records.
+  const handleSubmitForAdminReview = async () => {
+    const snapshot = useSetupStore.getState();
+    const { overallPercentage } = snapshot.getCompletionMetrics();
 
-    console.log("=========================================");
-    console.log("SUBMITTING COMPLETE VENDOR PROFILE TO ADMIN");
-    console.log("=========================================");
-    console.log("Business Profile Context Data:", completeSnapshot.profile);
-    console.log(
-      "Identity & Tax Document Verification:",
-      completeSnapshot.verification,
-    );
-    console.log(
-      "Logistics & Pickup Availability Settings:",
-      completeSnapshot.pickup,
-    );
-    console.log(
-      "First Injected Catalog Product Item:",
-      completeSnapshot.products,
-    );
-    console.log(
-      "Metrics Evaluation Checkboard:",
-      completeSnapshot.getCompletionMetrics(),
-    );
+    if (overallPercentage < 100) {
+      setSubmitBlockedMessage(
+        "Complete all setup steps (Business Profile, Verification, Pickup, and Products) before submitting for review.",
+      );
+      return;
+    }
+    setSubmitBlockedMessage(null);
 
-    router.replace("../../app-submitted");
+    const pendingKeys = (
+      Object.keys(SECTION_LABELS) as SectionKey[]
+    ).filter((key) => !submittedSections[key]);
+
+    setIsSubmitting(true);
+    const results = await Promise.allSettled(
+      pendingKeys.map((key) => submitSection(key, snapshot)),
+    );
+    setIsSubmitting(false);
+
+    const nextSucceeded = { ...submittedSections };
+    const nextErrors = { ...sectionErrors };
+
+    results.forEach((result, i) => {
+      const key = pendingKeys[i];
+      if (result.status !== "fulfilled") {
+        nextErrors[key] = "Something went wrong. Please try again.";
+        return;
+      }
+      if (result.value.ok) {
+        nextSucceeded[key] = true;
+        delete nextErrors[key];
+      } else {
+        // Laravel's top-level message truncates to "...(and N more errors)"
+        // — the `errors` map has every field, so prefer that when present.
+        const { message, errors } = result.value;
+        nextErrors[key] = errors
+          ? Object.entries(errors)
+              .map(([field, msgs]) => `${field}: ${msgs.join(" ")}`)
+              .join("; ")
+          : message;
+      }
+    });
+
+    setSubmittedSections(nextSucceeded);
+    setSectionErrors(nextErrors);
+
+    const allSucceeded = (Object.keys(SECTION_LABELS) as SectionKey[]).every(
+      (key) => nextSucceeded[key],
+    );
+    if (allSucceeded) {
+      router.replace("../../app-submitted");
+    }
   };
 
   return (
@@ -167,6 +404,11 @@ export default function ProductUpload() {
                   options={productCategory}
                   value={products.category}
                   onChange={(value) => updateProducts({ category: value })}
+                  placeholder={
+                    categoriesUnavailable
+                      ? "Categories unavailable — try again later"
+                      : "Select an option"
+                  }
                 />
               </div>
             </div>
@@ -229,8 +471,8 @@ export default function ProductUpload() {
                 })
               }
               selectedVariants={products.selectedVariants}
-              setVariantInputByVariant={() => {}}
-              variantInputByVariant={{}}
+              setVariantInputByVariant={setVariantInputByVariant}
+              variantInputByVariant={variantInputByVariant}
               updateVariantType={updateVariantType}
               variantValues={products.variantValues}
               setVariantValues={(val) =>
@@ -377,20 +619,45 @@ export default function ProductUpload() {
           </div>
         </section>
 
-        <div className="flex items-center gap-6 pt-4">
-          <Button
-            onClick={handleSubmitForAdminReview}
-            className="w-[2/4} md:w-50"
-          >
-            Submit for review
-          </Button>
-          <Button
-            variant="outline"
-            className="w-[2/4] md:w-50 text-kk-green"
-            onClick={() => setPreviewOpen(true)}
-          >
-            Preview Product
-          </Button>
+        <div className="space-y-3 pt-4">
+          <div className="flex items-center gap-6">
+            <Button
+              onClick={handleSubmitForAdminReview}
+              disabled={metrics.overallPercentage < 100 || isSubmitting}
+              isLoading={isSubmitting}
+              className="w-[2/4} md:w-50"
+            >
+              {Object.keys(sectionErrors).length > 0
+                ? "Retry submission"
+                : "Submit for review"}
+            </Button>
+            <Button
+              variant="outline"
+              className="w-[2/4] md:w-50 text-kk-green"
+              onClick={() => setPreviewOpen(true)}
+            >
+              Preview Product
+            </Button>
+          </div>
+          {metrics.overallPercentage < 100 && (
+            <p className="text-xs text-amber-600">
+              {submitBlockedMessage ??
+                `Complete all setup steps to submit for review (${metrics.overallPercentage}% done).`}
+            </p>
+          )}
+          {(Object.keys(sectionErrors) as SectionKey[]).length > 0 && (
+            <div className="text-xs text-red-500 space-y-1">
+              <p className="font-semibold">
+                Some sections failed to submit — the rest were saved, retry
+                to resend just these:
+              </p>
+              {(Object.keys(sectionErrors) as SectionKey[]).map((key) => (
+                <p key={key}>
+                  {SECTION_LABELS[key]}: {sectionErrors[key]}
+                </p>
+              ))}
+            </div>
+          )}
         </div>
       </div>
 

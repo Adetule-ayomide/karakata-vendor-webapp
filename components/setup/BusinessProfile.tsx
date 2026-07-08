@@ -1,16 +1,46 @@
+import { useEffect, useState } from "react";
 import { UploadBox } from "./UploadBox";
 import {
   ArrowLeftIcon,
   ArrowRightIcon,
   PlusIcon,
+  XIcon,
 } from "@phosphor-icons/react/dist/ssr";
 import OperatingHour from "../dashboard/OperatingHour";
+import { CustomSelect } from "../CustomSelect";
 import { useSetupStore } from "@/store/useSetupStore";
+import { getCitiesAction, getVendorProfileAction } from "@/lib/actions/vendor";
 
 export default function BusinessProfile() {
   const { profile, updateProfile, setActiveTab, getCompletionMetrics } =
     useSetupStore();
   const metrics = getCompletionMetrics();
+
+  const [cityOptions, setCityOptions] = useState<
+    { label: string; value: string }[]
+  >([]);
+
+  // Additional locations reuse the country already chosen during
+  // onboarding rather than asking again — fetch it once, then load that
+  // country's cities for the dropdown below.
+  useEffect(() => {
+    if (profile.vendorCountryId) {
+      getCitiesAction(Number(profile.vendorCountryId)).then((list) =>
+        setCityOptions(list.map((c) => ({ label: c.name, value: String(c.id) }))),
+      );
+      return;
+    }
+    getVendorProfileAction().then((vendor) => {
+      if (!vendor?.country) return;
+      updateProfile({ vendorCountryId: vendor.country });
+      getCitiesAction(Number(vendor.country)).then((list) =>
+        setCityOptions(list.map((c) => ({ label: c.name, value: String(c.id) }))),
+      );
+    });
+    // Only ever needs to run once per mount — vendorCountryId is cached in
+    // the store afterwards.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Radian stroke configuration tracking calculations
   const radius = 40;
@@ -129,6 +159,12 @@ export default function BusinessProfile() {
                 placeholder="Return policy, shipping information..."
                 className="w-full bg-[#FAFAFA] border border-[#E5E5E5] rounded-2xl p-5 text-sm focus:ring-1 focus:ring-kk-green transition-all outline-none"
               />
+              {profile.policies.trim().length > 0 &&
+                profile.policies.trim().length < 20 && (
+                  <p className="text-xs text-amber-600">
+                    Must be at least 20 characters.
+                  </p>
+                )}
             </div>
           </div>
         </section>
@@ -139,7 +175,80 @@ export default function BusinessProfile() {
           <h3 className="text-sm font-bold text-gray-900 mb-6 uppercase tracking-widest">
             Additional Locations
           </h3>
-          <button className="flex items-center gap-2 px-5 py-3 border border-kk-green/30 rounded-xl text-kk-green font-bold text-sm hover:bg-kk-green/5 transition-colors">
+
+          {profile.additionalLocations.length > 0 && (
+            <div className="space-y-3 mb-6">
+              {profile.additionalLocations.map((location, index) => (
+                <div key={index} className="flex gap-2 items-start">
+                  <div className="w-[30%]">
+                    <CustomSelect
+                      options={cityOptions}
+                      value={location.cityId}
+                      placeholder="City"
+                      onChange={(value) => {
+                        const next = [...profile.additionalLocations];
+                        next[index] = { ...next[index], cityId: value };
+                        updateProfile({ additionalLocations: next });
+                      }}
+                    />
+                  </div>
+                  <input
+                    value={location.address}
+                    onChange={(e) => {
+                      const next = [...profile.additionalLocations];
+                      next[index] = {
+                        ...next[index],
+                        address: e.target.value,
+                      };
+                      updateProfile({ additionalLocations: next });
+                    }}
+                    placeholder="Enter store address"
+                    autoCorrect="off"
+                    className="flex-1 p-3 bg-[#FAFAFA] border border-[#E5E5E5] rounded-xl text-sm focus:ring-1 focus:ring-kk-green transition-all outline-none"
+                  />
+                  <input
+                    value={location.postalCode}
+                    onChange={(e) => {
+                      const next = [...profile.additionalLocations];
+                      next[index] = {
+                        ...next[index],
+                        postalCode: e.target.value,
+                      };
+                      updateProfile({ additionalLocations: next });
+                    }}
+                    placeholder="Postal code"
+                    autoCorrect="off"
+                    className="w-[20%] p-3 bg-[#FAFAFA] border border-[#E5E5E5] rounded-xl text-sm focus:ring-1 focus:ring-kk-green transition-all outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = profile.additionalLocations.filter(
+                        (_, i) => i !== index,
+                      );
+                      updateProfile({ additionalLocations: next });
+                    }}
+                    className="p-3 border border-gray-200 rounded-xl text-gray-400 hover:text-red-500 hover:border-red-200 transition-colors"
+                  >
+                    <XIcon size={18} />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+
+          <button
+            type="button"
+            onClick={() =>
+              updateProfile({
+                additionalLocations: [
+                  ...profile.additionalLocations,
+                  { cityId: "", address: "", postalCode: "" },
+                ],
+              })
+            }
+            className="flex items-center gap-2 px-5 py-3 border border-kk-green/30 rounded-xl text-kk-green font-bold text-sm hover:bg-kk-green/5 transition-colors"
+          >
             <PlusIcon size={18} weight="bold" /> Add location
           </button>
         </section>

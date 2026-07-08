@@ -32,11 +32,11 @@ function StepFour({ register, errors }: StepFourProps) {
 
       <div>
         <label className="text-sm font-medium text-kk-text capitalize">
-          Website/Social links (optional)
+          Website (optional)
         </label>
         <input
           {...register("website")}
-          placeholder="https://example.com or @username"
+          placeholder="https://example.com"
           className="w-full p-2.5 bg-gray-50 rounded-lg mt-1 outline-none border border-transparent focus:border-kk-green placeholder:text-sm"
           autoCorrect="off"
         />

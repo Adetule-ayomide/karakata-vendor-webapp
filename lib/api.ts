@@ -13,7 +13,12 @@ export async function apiFetch<T>(
 
   const headers = new Headers(init?.headers);
   headers.set("Accept", "application/json");
-  if (init?.body) headers.set("Content-Type", "application/json");
+  // FormData bodies (file uploads) must NOT get an explicit Content-Type —
+  // fetch needs to set its own multipart boundary, which it only does when
+  // the header is left unset.
+  if (init?.body && !(init.body instanceof FormData)) {
+    headers.set("Content-Type", "application/json");
+  }
   if (token) headers.set("Authorization", `Bearer ${token}`);
 
   const res = await fetch(`${API_BASE_URL}${path}`, {
@@ -22,10 +27,24 @@ export async function apiFetch<T>(
   });
 
   const isJson = res.headers.get("content-type")?.includes("application/json");
-  const body = isJson ? await res.json() : null;
+  let body: unknown = null;
+  if (isJson) {
+    try {
+      body = await res.json();
+    } catch {
+      // Content-type claimed JSON but the body didn't parse — a truncated
+      // or malformed response, usually a backend crash mid-render. Surface
+      // this as a real ApiError instead of letting the SyntaxError fall
+      // through to the generic "Something went wrong" fallback in
+      // toErrorResult, which hides the status code entirely.
+      throw new ApiError(res.status, {
+        message: `Server returned a malformed response (status ${res.status}).`,
+      });
+    }
+  }
 
   if (!res.ok) {
-    throw new ApiError(res.status, body ?? {});
+    throw new ApiError(res.status, (body as { message?: string; errors?: Record<string, string[]> }) ?? {});
   }
 
   return body as T;
