@@ -6,6 +6,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
 import { CaretLeftIcon } from "@phosphor-icons/react";
 import { Button } from "@/components/Button";
+import { PasswordInput } from "@/components/PasswordInput";
 import Image from "next/image";
 import { InfoIcon, StarIcon } from "@phosphor-icons/react/dist/ssr";
 import { resetPasswordAction } from "@/lib/actions/auth";
@@ -133,9 +134,8 @@ function ResetPassword() {
                   size={10}
                 />
               </label>
-              <input
+              <PasswordInput
                 {...register("password")}
-                type="password"
                 placeholder="At least 8 characters"
                 className={`p-3 rounded-md border ${
                   errors.password
@@ -163,9 +163,8 @@ function ResetPassword() {
                   size={10}
                 />
               </label>
-              <input
+              <PasswordInput
                 {...register("confirmPassword")}
-                type="password"
                 className={`p-3 rounded-md border ${
                   errors.confirmPassword
                     ? "border-red-500"

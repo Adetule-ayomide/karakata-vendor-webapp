@@ -7,6 +7,7 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
 import { Button } from "@/components/Button";
+import { PasswordInput } from "@/components/PasswordInput";
 import { GoogleIcon, AppleIcon } from "@/components/AuthIcons";
 import { StarIcon } from "@phosphor-icons/react";
 import { registerAction } from "@/lib/actions/auth";
@@ -191,9 +192,8 @@ function SignUp() {
                   size={10}
                 />
               </label>
-              <input
+              <PasswordInput
                 {...register("password")}
-                type="password"
                 placeholder="At least 8 characters"
                 className={`p-2.5 text-black rounded-md border ${errors.password ? "border-red-500" : "border-gray-300 focus:ring focus:ring-kk-green"} focus:outline-none`}
               />
@@ -217,9 +217,8 @@ function SignUp() {
                   size={10}
                 />
               </label>
-              <input
+              <PasswordInput
                 {...register("confirmPassword")}
-                type="password"
                 className={`p-2.5 text-black rounded-md border ${errors.confirmPassword ? "border-red-500" : "border-gray-300 focus:ring focus:ring-kk-green"} focus:outline-none`}
               />
               {errors.confirmPassword && (

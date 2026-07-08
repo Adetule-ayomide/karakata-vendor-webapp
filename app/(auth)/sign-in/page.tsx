@@ -6,6 +6,7 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
 import { Button } from "@/components/Button";
+import { PasswordInput } from "@/components/PasswordInput";
 import { StarIcon } from "@phosphor-icons/react/dist/icons/Star";
 import { AppleIcon, GoogleIcon } from "@/components/AuthIcons";
 import { useRouter } from "next/navigation";
@@ -121,9 +122,8 @@ function SignIn() {
                   size={10}
                 />
               </label>
-              <input
+              <PasswordInput
                 {...register("password")}
-                type="password"
                 placeholder="At least 6 characters"
                 className={`p-3 rounded-md border ${errors.password ? "border-red-500" : "border-gray-300 focus:ring focus:ring-kk-green"} focus:outline-none`}
               />
